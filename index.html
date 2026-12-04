@@ -2055,59 +2055,55 @@
                 </div>
             </div>
             
-            <!-- Google Forms Submission -->
+            <!-- 온라인 문의: Worker가 캡차 확인 후 구글 폼으로 전달 -->
             <div class="mt-10 pt-8 border-t border-gray-200">
                 <h4 class="text-2xl font-bold mb-6 text-center" style="color: var(--primary-green);">온라인 문의</h4>
-                
-                <!-- 
-                    Google Forms Endpoints (문의 접수용)
-                    onsubmit="submitted=true;"를 추가하여 제출 성공 플래그를 설정합니다.
-                -->
-                <form id="contactForm" 
-                    action="https://docs.google.com/forms/d/e/1FAIpQLSe-1p0g7odA_iW4I9YLDECKdVerbrkR8BWnJL0NUGq75sxUoQ/formResponse" 
-                    method="POST" 
-                    target="hidden_iframe"
-                    onsubmit="return handleSubmit(event);">
-                    
+
+                <form id="contactForm" onsubmit="return handleSubmit(event);">
+
                     <div class="mb-4">
                         <label for="name-input" class="block text-sm font-medium text-gray-700 mb-1">성함</label>
-                        <input type="text" id="name-input" name="entry.1765329027" required
+                        <input type="text" id="name-input" name="name" required
                             class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#0F4C3A] focus:border-transparent transition"
                             placeholder="성함">
                     </div>
 
                     <div class="mb-6">
                         <label for="phone-input" class="block text-sm font-medium text-gray-700 mb-1">연락처</label>
-                        <input type="tel" id="phone-input" name="entry.399243068" required
+                        <input type="tel" id="phone-input" name="phone" required
                             class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#0F4C3A] focus:border-transparent transition"
                             placeholder="010-1234-5678" pattern="[0-9]{3}[- ]?[0-9]{4}[- ]?[0-9]{4}">
                     </div>
 
                     <div class="mb-6">
                         <label for="message-input" class="block text-sm font-medium text-gray-700 mb-1">문의 내용</label>
-                        <!-- [수정]: input type="message" -> textarea, name 속성 임의 변경 (ID 확인 필요) -->
-                        <textarea id="message-input" name="entry.947471456" rows="5" required
+                        <textarea id="message-input" name="message" rows="5" required
                             class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#0F4C3A] focus:border-transparent transition resize-none"
                             placeholder="문의 내용을 상세하게 작성해 주세요."></textarea>
                     </div>
 
-                    <button type="submit" 
+                    <!-- 허니팟: 화면 밖 칸. 사람이 채울 일 없음 -->
+                    <div style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;" aria-hidden="true">
+                        <label for="website-input">홈페이지</label>
+                        <input type="text" id="website-input" name="website" tabindex="-1" autocomplete="off">
+                    </div>
+
+                    <div class="mb-6 flex justify-center">
+                        <div class="cf-turnstile" data-sitekey="0x4AAAAAAGfEIeyqoWoYU-xa" data-theme="light"></div>
+                    </div>
+
+                    <button type="submit"
                         class="w-full py-3 rounded-lg text-white font-bold text-lg shadow-md hover:opacity-90 transition duration-300"
                         style="background-color: var(--primary-green);">
                         문의 접수
-                    </button> 
+                    </button>
                 </form>
 
-                <!-- Success Message Container (Hidden by default) -->
-                <div id="form-status-container" class="mt-4 text-center form-success" style="display: none;">
+                <div id="form-status-container" class="mt-4 text-center" style="display: none;">
                     <p id="form-success-message" class="py-3 px-4 rounded-lg text-green-700 bg-green-100 font-medium">
                         ✅ 문의가 성공적으로 접수되었습니다. 곧 연락드리겠습니다!
                     </p>
                 </div>
-
-                <!-- Hidden iframe for submission: Submits the form data without reloading the page -->
-                <iframe name="hidden_iframe" id="hidden_iframe" style="display:none;" 
-                    onload="formSubmitted()"></iframe>
             </div>
         </div>
     </section>
@@ -2248,10 +2244,12 @@
     </footer>
 
         
-    <script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script><script>
-        // 폼 제출 관련 전역 변수
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    <script>
+        // Worker를 만든 뒤 아래 주소를 실제 workers.dev(또는 연결한 하위 도메인)으로 바꾼다.
+        const INQUIRY_WORKER_URL = "https://nht-inquiry.drbreezepark.workers.dev";
+
         let isSubmitting = false;
-        let submitted = false;
         
         // Main Page Switching        
         function switchPage(pageName) {
@@ -2310,66 +2308,104 @@
             }
         }
 
-        // 폼 제출 전에 중복 클릭을 방지합니다.
+        function showFormStatus(type, text) {
+            const box = document.getElementById("form-status-container");
+            const p = document.getElementById("form-success-message");
+            if (!box || !p) {
+                alert(text);
+                return;
+            }
+            p.textContent = (type === "success" ? "✅ " : "") + text;
+            if (type === "success") {
+                p.className = "py-3 px-4 rounded-lg text-green-700 bg-green-100 font-medium";
+            } else {
+                p.className = "py-3 px-4 rounded-lg text-red-700 bg-red-100 font-medium";
+            }
+            box.style.display = "block";
+        }
+
+        function resetTurnstile() {
+            if (window.turnstile) {
+                const widget = document.querySelector("#contactForm .cf-turnstile");
+                if (widget) turnstile.reset(widget);
+            }
+        }
+
         function handleSubmit(event) {
+            event.preventDefault();
+
             if (isSubmitting) {
-                // 제출 진행 중이면 폼 제출을 막고 false 반환 (반복 클릭 무시)
-                event.preventDefault();
-                alert("폼 제출 진행 중입니다. 잠시 기다려 주세요.");
+                showFormStatus("error", "폼 제출 진행 중입니다. 잠시 기다려 주세요.");
                 return false;
             }
 
-            // 필수 필드 검사 (HTML의 required 속성으로도 대부분 처리되지만 JS에서 한 번 더 확인)
             const form = event.target;
-            const name = form.elements['entry.1765329027'].value;
-            const phone = form.elements['entry.399243068'].value;
-            const message = form.elements['entry.947471456'].value;
+            const name = (form.elements["name"].value || "").trim();
+            const phone = (form.elements["phone"].value || "").trim();
+            const message = (form.elements["message"].value || "").trim();
+            const website = (form.elements["website"] && form.elements["website"].value || "").trim();
+            const tokenField = form.querySelector("[name='cf-turnstile-response']");
+            const token = tokenField ? tokenField.value : "";
 
             if (!name || !phone || !message) {
-                // 필수 필드가 비어 있으면 메시지를 표시하고 제출을 막음
-                alert("모든 필수 필드를 채워주세요.");
+                showFormStatus("error", "모든 필수 필드를 채워주세요.");
+                return false;
+            }
+            if (!token) {
+                showFormStatus("error", "자동 입력 확인을 완료해 주세요.");
                 return false;
             }
 
-            // 제출이 시작되었음을 표시
             isSubmitting = true;
-            submitted = true;
-            
-            // 버튼 비활성화
-            const submitBtn = event.target.querySelector('button[type="submit"]');
+            const submitBtn = form.querySelector('button[type="submit"]');
             if (submitBtn) {
                 submitBtn.disabled = true;
                 submitBtn.textContent = "접수 중...";
             }
-            
-            // 폼 제출 허용
-            return true;
-        }
 
-        // Google Form 제출 완료 처리
-        function formSubmitted() {
-            // 폼이 실제로 제출된 경우 (submitted 플래그가 true인 경우)에만 실행
-            if (submitted) {
-                
-                // 1. alert 메시지 표시
-                alert('✅ 문의가 성공적으로 접수되었습니다. 곧 연락드리겠습니다!');
-                
-                // 2. 폼 필드 초기화
-                document.getElementById('contactForm').reset();
-                
-                // 3. submitted 플래그 초기화
-                submitted = false;
-                
-                // 4. 3초 후 버튼 활성화
-                setTimeout(() => {
-                    const submitBtn = document.querySelector('#contactForm button[type="submit"]');
-                    if (submitBtn) {
-                        submitBtn.disabled = false;
-                        submitBtn.textContent = "문의 접수";
+            fetch(INQUIRY_WORKER_URL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name, phone, message, website, token })
+            })
+                .then(function (res) {
+                    return res.json().then(function (data) {
+                        return { res: res, data: data };
+                    }).catch(function () {
+                        return { res: res, data: {} };
+                    });
+                })
+                .then(function (result) {
+                    if (result.res.ok && result.data.ok) {
+                        form.reset();
+                        resetTurnstile();
+                        showFormStatus(
+                            "success",
+                            result.data.message || "문의가 성공적으로 접수되었습니다. 곧 연락드리겠습니다!"
+                        );
+                    } else {
+                        resetTurnstile();
+                        showFormStatus(
+                            "error",
+                            result.data.message || "접수가 완료되지 않았습니다. 잠시 후 다시 시도해 주세요."
+                        );
                     }
-                    isSubmitting = false; // 중복 제출 방지 플래그 초기화
-                }, 3000);
-            }
+                })
+                .catch(function () {
+                    resetTurnstile();
+                    showFormStatus("error", "네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
+                })
+                .then(function () {
+                    setTimeout(function () {
+                        if (submitBtn) {
+                            submitBtn.disabled = false;
+                            submitBtn.textContent = "문의 접수";
+                        }
+                        isSubmitting = false;
+                    }, 3000);
+                });
+
+            return false;
         }
         
         // 페이지 로드 시 URL에 #id가 있으면 해당 섹션을 보여주는 코드
